@@ -1,9 +1,10 @@
+import { tools as toolConfig, convert } from './engine.js';
 const data=[
 ['Merge PDF','Combine multiple PDF documents into a single file, in your preferred order.','Organize PDF','coral','merge'],
 ['Split PDF','Choose pages or ranges and save them as a separate PDF document.','Organize PDF','coral','split'],
 ['Compress PDF','Make large documents easier to store and share.','Optimize PDF','green','compress'],
 ['PDF to Word','Turn PDF documents into editable Word files for your next project.','Convert PDF','blue','W'],
-['PDF to PowerPoint','Bring your PDF content into a presentation you can edit.','Convert PDF','coral','P'],
+['PDF to PowerPoint','Convert PDF pages into presentation slides.','Convert PDF','coral','P'],
 ['PDF to Excel','Move tables and document data into a spreadsheet.','Convert PDF','green','X'],
 ['Word to PDF','Create a PDF version of your Word document.','Convert PDF','blue','W'],
 ['PowerPoint to PDF','Share presentation slides in a portable document format.','Convert PDF','coral','P'],
@@ -36,14 +37,61 @@ const $=s=>document.querySelector(s),slug=s=>s.toLowerCase().replace(/[^a-z0-9]+
 const colors={coral:'#f47757',green:'#8ab65b',blue:'#6084bf',purple:'#aa82cb',yellow:'#edb54c',teal:'#56b4a5'};
 function icon(t){let c=colors[t[3]],sym={merge:'↘',split:'↗',compress:'↙',edit:'✎',image:'▧',sign:'✎',text:'T',rotate:'↻',code:'‹›',lock:'▣',grid:'▦',repair:'+',scan:'⌗',compare:'Ⅱ',crop:'⌗'}[t[4]]||t[4];return `<svg class="tool-icon" viewBox="0 0 48 48" aria-hidden="true"><rect x="1" y="1" width="29" height="29" rx="3" fill="${c}" opacity=".28"/><text x="15" y="21" text-anchor="middle" fill="${c}" font-size="19" font-weight="bold">${sym}</text><rect x="17" y="17" width="29" height="29" rx="3" fill="${c}"/><text x="31" y="38" text-anchor="middle" fill="white" font-size="21" font-weight="bold">${sym}</text></svg>`}
 const categories=['All','Workflows','Organize PDF','Optimize PDF','Convert PDF','Edit PDF','PDF Security','PDF Intelligence'];
-function render(category='All'){$('#filters').innerHTML=categories.map(c=>`<button class="${category===c?'active':''}" aria-pressed="${category===c}" data-filter="${c}">${c}</button>`).join('');$('#tools').innerHTML=data.filter(t=>category==='All'||t[2]===category).map(t=>`<a class="card" href="#${slug(t[0])}">${data.indexOf(t)>26&&data.indexOf(t)<31?'<span class="new">New!</span>':''}${icon(t)}<h2>${t[0]}</h2><p>${t[1]}</p></a>`).join('')}
-let current,files=[],downloadUrl;const supported=['Merge PDF','Split PDF','Rotate PDF','Watermark','Page numbers','JPG to PDF','Organize PDF'];
-function route(){current=data.find(t=>slug(t[0])===location.hash.slice(1));$('#home').hidden=!!current;$('#tool-page').hidden=!current;$('#menu').hidden=true;if(current){$('#tool-title').textContent=current[0];$('#tool-description').textContent=current[1];$('#select-files').textContent=current[0]==='JPG to PDF'?'Select images':'Select PDF files';$('#file-input').accept=current[0]==='JPG to PDF'?'image/jpeg,image/png':'application/pdf';files=[];$('#file-input').value='';updateFiles();$('#status').textContent=supported.includes(current[0])?'':'Interface demonstration: this tool needs a server service and is not available in this assignment.';$('#download').hidden=true;}window.scrollTo(0,0)}
-function updateFiles(){$('#file-list').replaceChildren(...files.map((f,i)=>{let row=document.createElement('div');row.className='file';let name=document.createElement('span');name.textContent=f.name+' · '+(f.size/1024).toFixed(1)+' KB';let remove=document.createElement('button');remove.textContent='×';remove.setAttribute('aria-label','Remove '+f.name);remove.onclick=()=>{files.splice(i,1);updateFiles()};row.append(name,remove);return row}));$('#options').hidden=!files.length||!supported.includes(current?.[0]);$('#pages-label').hidden=!['Split PDF','Organize PDF'].includes(current?.[0]);$('#text-label').hidden=current?.[0]!=='Watermark';$('#download').hidden=true;}
-function addFiles(incoming){if(!current)return;let image=current[0]==='JPG to PDF';let valid=[...incoming].filter(f=>image?/\.(png|jpe?g)$/i.test(f.name):/\.pdf$/i.test(f.name));files.push(...valid);updateFiles();if(valid.length!==incoming.length)$('#status').textContent='Some files were skipped. Please select '+(image?'JPG or PNG images.':'PDF files.');}
-document.addEventListener('click',e=>{let f=e.target.closest('[data-filter]');if(f)render(f.dataset.filter);let m=e.target.closest('[data-menu]');if(m){let menu=$('#menu');menu.hidden=!menu.hidden;menu.innerHTML=data.filter(t=>m.dataset.menu==='all'||t[2]==='Convert PDF').map(t=>`<a href="#${slug(t[0])}">${t[0]}</a>`).join('')}let info=e.target.closest('[data-info]');if(info){$('#info-title').textContent=info.dataset.info;$('#info').showModal()}if(e.target.closest('.close,.close-dialog'))$('#info').close();});
+function render(category='All'){$('#filters').innerHTML=categories.map(c=>`<button class="${category===c?'active':''}" aria-pressed="${category===c}" data-filter="${c}">${c}</button>`).join('');$('#tools').innerHTML=data.filter(t=>category==='All'||t[2]===category).map(t=>`<a class="card" href="#${slug(t[0])}">${data.indexOf(t)>26&&data.indexOf(t)<31?'<span class="new">New!</span>':''}${!toolConfig[t[0]]?'<span class="availability">Unavailable</span>':''}${icon(t)}<h2>${t[0]}</h2><p>${t[1]}</p></a>`).join('')}
+
+let current,files=[],downloadUrl,busy=false;
+const unavailable='This tool is not yet implemented in the free browser version.';
+function status(message){$('#status').textContent=message}
+function route(){
+  current=data.find(t=>slug(t[0])===location.hash.slice(1));
+  $('#home').hidden=!!current;$('#tool-page').hidden=!current;$('#menu').hidden=true;
+  if(downloadUrl){URL.revokeObjectURL(downloadUrl);downloadUrl=null}
+  if(current){const config=toolConfig[current[0]];
+    $('#tool-title').textContent=current[0];$('#tool-description').textContent=current[1];
+    $('#tool-note').textContent=config?.note||unavailable;
+    $('#select-files').hidden=!config;$('#drop-hint').hidden=!config;
+    $('#select-files').textContent=config?.accept==='.pdf'?'Select PDF files':'Select '+(config?.accept||'files').replaceAll('.','').toUpperCase()+' files';
+    $('#file-input').accept=config?.accept||'';$('#file-input').multiple=!!config?.multiple;
+    files=[];$('#file-input').value='';$('#pages').value='';$('#watermark').value=current[0]==='Watermark'?'CONFIDENTIAL':'';
+    $('#text-caption').textContent=current[0]==='Sign PDF'?'Signature name':'Text to add';
+    updateFiles();status('');$('#download').hidden=true;
+  }
+  window.scrollTo(0,0);
+}
+function updateFiles(){
+  $('#file-list').replaceChildren(...files.map((f,i)=>{
+    let row=document.createElement('div');row.className='file';let name=document.createElement('span');name.textContent=f.name+' · '+(f.size/1024).toFixed(1)+' KB';let controls=document.createElement('span');controls.className='file-controls';
+    for(const [label,symbol,offset] of [['Move up','↑',-1],['Move down','↓',1],['Remove','×',0]]){let b=document.createElement('button');b.textContent=symbol;b.setAttribute('aria-label',label+' '+f.name);b.disabled=busy||(offset<0&&i===0)||(offset>0&&i===files.length-1);b.onclick=()=>{if(offset&&(i+offset<0||i+offset>=files.length))return;if(offset)[files[i],files[i+offset]]=[files[i+offset],files[i]];else files.splice(i,1);updateFiles();status('')};controls.append(b)}
+    row.append(name,controls);return row;
+  }));
+  const config=toolConfig[current?.[0]];
+  $('#options').hidden=!files.length||!config;$('#pages-label').hidden=!config?.pages;$('#text-label').hidden=!config?.text;$('#margin-label').hidden=!config?.margin;$('#quality-label').hidden=!config?.quality;$('#download').hidden=true;
+}
+function addFiles(incoming){
+  if(busy||!current)return;const config=toolConfig[current[0]];if(!config)return;
+  const accepted=config.accept.split(',');const valid=[...incoming].filter(f=>accepted.some(ext=>f.name.toLowerCase().endsWith(ext)));
+  if(!config.multiple&&valid.length!==1){status('Select exactly one supported file.');return}
+  if(valid.some(f=>f.size>50*1024*1024)){status('Please use files smaller than 50 MB.');return}
+  files=config.multiple?[...files,...valid]:valid;updateFiles();status(valid.length!==incoming.length?'Unsupported file types were skipped.':'');
+}
+document.addEventListener('click',e=>{
+  if(busy&&e.target.closest('a,button:not(#process)')){e.preventDefault();return}
+  let f=e.target.closest('[data-filter]');if(f)render(f.dataset.filter);
+  let m=e.target.closest('[data-menu]');if(m){let menu=$('#menu');menu.hidden=!menu.hidden;menu.innerHTML=data.filter(t=>m.dataset.menu==='all'||t[2]==='Convert PDF').map(t=>'<a href="#'+slug(t[0])+'">'+t[0]+'</a>').join('')}
+  let info=e.target.closest('[data-info]');if(info){$('#info-title').textContent=info.dataset.info;$('#info').showModal()}
+  if(e.target.closest('.close,.close-dialog'))$('#info').close();
+});
 $('#select-files').onclick=()=>$('#file-input').click();$('#file-input').onchange=e=>{addFiles(e.target.files);e.target.value=''};
 $('#upload').ondragover=e=>{e.preventDefault();$('#upload').classList.add('dragging')};$('#upload').ondragleave=()=>$('#upload').classList.remove('dragging');$('#upload').ondrop=e=>{e.preventDefault();$('#upload').classList.remove('dragging');addFiles(e.dataTransfer.files)};
-function indices(text,count){let result=[];for(let part of text.split(',')){let match=part.trim().match(/^(\d+)(?:-(\d+))?$/);if(!match)throw Error('Enter page numbers such as 1-3,5.');let a=+match[1],b=+(match[2]||match[1]);if(a<1||b>count||b<a)throw Error('Page range must be between 1 and '+count+'.');for(let i=a;i<=b;i++)result.push(i-1)}return result}
-$('#process').onclick=async()=>{let button=$('#process');button.disabled=true;$('#status').textContent='Processing your document…';$('#download').hidden=true;try{if(!window.PDFLib)throw Error('PDF library could not load. Refresh and try again.');const {PDFDocument,degrees,rgb,StandardFonts}=PDFLib;let output=await PDFDocument.create(),name=current[0];if(!files.length)throw Error('Select a file first.');if(!['Merge PDF','JPG to PDF'].includes(name)&&files.length!==1)throw Error('Select one PDF for this tool.');for(let file of files){let bytes=await file.arrayBuffer();if(name==='JPG to PDF'){let img=/\.png$/i.test(file.name)?await output.embedPng(bytes):await output.embedJpg(bytes);let p=output.addPage([img.width,img.height]);p.drawImage(img,{x:0,y:0,width:img.width,height:img.height});continue}let source=await PDFDocument.load(bytes);let selected=['Split PDF','Organize PDF'].includes(name)?indices($('#pages').value,source.getPageCount()):source.getPageIndices();for(let page of await output.copyPages(source,selected))output.addPage(page)}let font=await output.embedFont(StandardFonts.Helvetica);output.getPages().forEach((p,i)=>{if(name==='Rotate PDF')p.setRotation(degrees((p.getRotation().angle+90)%360));if(name==='Watermark')p.drawText($('#watermark').value||'CONFIDENTIAL',{x:35,y:p.getHeight()/2,size:Math.min(38,p.getWidth()/15),font,color:rgb(.55,.55,.55),opacity:.4,rotate:degrees(35)});if(name==='Page numbers')p.drawText(String(i+1),{x:p.getWidth()/2,y:20,size:12,font,color:rgb(.25,.25,.25)})});let result=await output.save();if(downloadUrl)URL.revokeObjectURL(downloadUrl);downloadUrl=URL.createObjectURL(new Blob([result],{type:'application/pdf'}));$('#download').href=downloadUrl;$('#download').download=slug(name)+'-result.pdf';$('#download').hidden=false;$('#status').textContent='Done! Your PDF is ready to download.'}catch(err){$('#status').textContent=err.message||'Unable to process this file. Try an unencrypted PDF.'}finally{button.disabled=false}};
+$('#process').onclick=async()=>{
+  if(busy)return;busy=true;const name=current[0],startHash=location.hash;$('#process').disabled=true;$('#select-files').disabled=true;$('#download').hidden=true;updateFiles();status('Preparing your files…');
+  try{
+    const result=await convert(name,[...files],{pages:$('#pages').value,text:$('#watermark').value,margin:$('#margin').value,quality:$('#quality').value},message=>{if(location.hash===startHash)status(message)});
+    if(location.hash!==startHash)return;
+    if(downloadUrl)URL.revokeObjectURL(downloadUrl);downloadUrl=URL.createObjectURL(result.blob);
+    $('#download').href=downloadUrl;$('#download').download=slug(name)+'-result.'+result.ext;$('#download').textContent='Download '+result.ext.toUpperCase();$('#download').hidden=false;
+    status('Done! Your file is ready. '+(result.note||''));
+  }catch(error){if(location.hash===startHash)status(error.name==='PasswordException'?'This file is password-protected. Please use an unencrypted copy.':error.message||'Could not process this file. Try another document.')}
+  finally{busy=false;$('#process').disabled=false;$('#select-files').disabled=false;document.querySelectorAll('.file-controls button').forEach(b=>b.disabled=false)}
+};
 window.addEventListener('hashchange',route);document.addEventListener('keydown',e=>{if(e.key==='Escape')$('#menu').hidden=true});render();route();

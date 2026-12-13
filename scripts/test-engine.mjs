@@ -1,0 +1,16 @@
+import assert from 'node:assert/strict';
+import {createRequire} from 'node:module';
+const require=createRequire(import.meta.url);globalThis.PDFLib={};new Function('exports','module',require('node:fs').readFileSync(new URL('../assets/pdf-lib.min.js',import.meta.url),'utf8'))(PDFLib,{exports:PDFLib});
+const {convert,pageIndices}=await import('../engine.js');
+const {PDFDocument}=PDFLib;const doc=await PDFDocument.create();doc.addPage([400,600]).drawText('First');doc.addPage([400,600]).drawText('Second');
+const file=new File([await doc.save()],'test.pdf',{type:'application/pdf'});
+const read=async r=>PDFDocument.load(await r.blob.arrayBuffer());
+assert.deepEqual(pageIndices('2,1,2',2),[1,0,1]);assert.throws(()=>pageIndices('0',2));assert.throws(()=>pageIndices('3',2));
+assert.equal((await read(await convert('Merge PDF',[file,file]))).getPageCount(),4);
+assert.equal((await read(await convert('Split PDF',[file],{pages:'2'}))).getPageCount(),1);
+assert.equal((await read(await convert('Organize PDF',[file],{pages:'2,1,2'}))).getPageCount(),3);
+assert.equal((await read(await convert('Rotate PDF',[file]))).getPage(0).getRotation().angle,90);
+assert.equal((await read(await convert('Crop PDF',[file],{margin:20}))).getPage(0).getCropBox().width,360);
+for(const name of ['Watermark','Edit PDF','Sign PDF','Page numbers','Repair PDF'])assert.equal((await read(await convert(name,[file],{text:'CODEGEN'}))).getPageCount(),2);
+await assert.rejects(()=>convert('Crop PDF',[file],{margin:300}));await assert.rejects(()=>convert('Merge PDF',[]));await assert.rejects(()=>convert('Watermark',[file],{text:''}));await assert.rejects(()=>convert('Protect PDF',[file]));
+console.log('Passed: page ranges, merge, split, reorder, rotation, crop, annotation, signature, numbering, rewrite and error handling.');
