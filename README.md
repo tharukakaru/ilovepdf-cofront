@@ -1,6 +1,6 @@
 # iLovePDF Cofront
 
-Browser-based PDF tools operated by Codegen Organization. Independent service, not affiliated with the original iLovePDF product. The logo retains red lettering and a black heart.
+Browser-based PDF tools operated by Codegen Organization. Independent service, not affiliated with the original iLovePDF product. The header uses the supplied logo image.
 
 Live: https://tharukakaru.github.io/ilovepdf-cofront/
 
